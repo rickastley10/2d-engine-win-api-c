@@ -1,63 +1,44 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <stdint.h>
-#include <stdbool.h>
 
 /* ============================================================
-   ENGINE CONFIG
+   CONFIG
    ============================================================ */
-
 #define WINDOW_WIDTH  800
 #define WINDOW_HEIGHT 600
-
-#define TARGET_FPS 60
-#define FRAME_TIME (1000 / TARGET_FPS)
 
 /* ============================================================
    GLOBALS
    ============================================================ */
-
-static bool running = true;
-static bool keys[256];
-
 static HBITMAP backbuffer_bitmap;
 static HDC backbuffer_dc;
 static void* backbuffer_memory;
 static BITMAPINFO backbuffer_info;
-
-/* ============================================================
-   INPUT
-   ============================================================ */
-
-static void input_process(UINT msg, WPARAM wParam)
-{
-    if (msg == WM_KEYDOWN)
-        keys[wParam & 0xFF] = true;
-    else if (msg == WM_KEYUP)
-        keys[wParam & 0xFF] = false;
-}
+static int running = 1; /* 1 = running, 0 = exit */
 
 /* ============================================================
    RENDERER
    ============================================================ */
-
-static void clear_screen(uint32_t color)
+void clear_screen(uint32_t color)
 {
+    int i;
     uint32_t* pixel = (uint32_t*)backbuffer_memory;
-    for (int i = 0; i < WINDOW_WIDTH * WINDOW_HEIGHT; i++)
+    for (i = 0; i < WINDOW_WIDTH * WINDOW_HEIGHT; i++)
         pixel[i] = color;
 }
 
-static void draw_rect(int x, int y, int w, int h, uint32_t color)
+void draw_rect(int x, int y, int w, int h, uint32_t color)
 {
-    for (int py = 0; py < h; py++)
+    int px, py, sx, sy;
+    for (py = 0; py < h; py++)
     {
-        int sy = y + py;
+        sy = y + py;
         if (sy < 0 || sy >= WINDOW_HEIGHT) continue;
 
-        for (int px = 0; px < w; px++)
+        for (px = 0; px < w; px++)
         {
-            int sx = x + px;
+            sx = x + px;
             if (sx < 0 || sx >= WINDOW_WIDTH) continue;
 
             ((uint32_t*)backbuffer_memory)[sy * WINDOW_WIDTH + sx] = color;
@@ -66,64 +47,33 @@ static void draw_rect(int x, int y, int w, int h, uint32_t color)
 }
 
 /* ============================================================
-   GAME LOGIC (example)
-   ============================================================ */
-
-static int player_x = 100;
-static int player_y = 100;
-static int player_speed = 4;
-
-static void game_update()
-{
-    if (keys[VK_LEFT])  player_x -= player_speed;
-    if (keys[VK_RIGHT]) player_x += player_speed;
-    if (keys[VK_UP])    player_y -= player_speed;
-    if (keys[VK_DOWN])  player_y += player_speed;
-}
-
-static void game_render()
-{
-    clear_screen(0x00202020); // dark gray
-    draw_rect(player_x, player_y, 50, 50, 0x0000FF00); // green player
-}
-
-/* ============================================================
    WINDOW
    ============================================================ */
-
 LRESULT CALLBACK window_proc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
 {
-    switch (msg)
+    if (msg == WM_CLOSE || msg == WM_DESTROY)
     {
-        case WM_CLOSE:
-        case WM_DESTROY:
-            running = false;
-            PostQuitMessage(0);
-            return 0;
-
-        case WM_KEYDOWN:
-        case WM_KEYUP:
-            input_process(msg, wParam);
-            return 0;
+        running = 0;
+        PostQuitMessage(0);
+        return 0;
     }
-
     return DefWindowProc(hwnd, msg, wParam, lParam);
 }
 
 /* ============================================================
-   BACKBUFFER SETUP
+   BACKBUFFER
    ============================================================ */
-
-static void init_backbuffer(HWND hwnd)
+void init_backbuffer(HWND hwnd)
 {
-    HDC window_dc = GetDC(hwnd);
-
+    HDC window_dc;
+    window_dc = GetDC(hwnd);
     backbuffer_dc = CreateCompatibleDC(window_dc);
 
-    ZeroMemory(&backbuffer_info, sizeof(backbuffer_info));
+    /* Initialize bitmap info */
+    memset(&backbuffer_info, 0, sizeof(backbuffer_info));
     backbuffer_info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
     backbuffer_info.bmiHeader.biWidth = WINDOW_WIDTH;
-    backbuffer_info.bmiHeader.biHeight = -WINDOW_HEIGHT; // top-down
+    backbuffer_info.bmiHeader.biHeight = -WINDOW_HEIGHT; /* top-down */
     backbuffer_info.bmiHeader.biPlanes = 1;
     backbuffer_info.bmiHeader.biBitCount = 32;
     backbuffer_info.bmiHeader.biCompression = BI_RGB;
@@ -142,66 +92,56 @@ static void init_backbuffer(HWND hwnd)
 }
 
 /* ============================================================
-   MAIN
+   MAIN LOOP
    ============================================================ */
-
 int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE prev, LPSTR cmd, int show)
 {
-    WNDCLASS wc = {0};
+    WNDCLASS wc;
+    HWND hwnd;
+    MSG msg;
+    HDC window_dc;
+
+    int rect_x, rect_y;
+
+    /* Register window class */
+    memset(&wc, 0, sizeof(wc));
     wc.lpfnWndProc = window_proc;
     wc.hInstance = hInstance;
-    wc.lpszClassName = "Simple2DEngine";
-
+    wc.lpszClassName = "Minimal2DEngine";
     RegisterClass(&wc);
 
-    HWND hwnd = CreateWindowEx(
+    /* Create window */
+    hwnd = CreateWindowEx(
         0,
         wc.lpszClassName,
-        "2D Engine",
+        "Minimal 2D Engine",
         WS_OVERLAPPEDWINDOW | WS_VISIBLE,
-        CW_USEDEFAULT,
-        CW_USEDEFAULT,
-        WINDOW_WIDTH,
-        WINDOW_HEIGHT,
-        NULL,
-        NULL,
-        hInstance,
-        NULL
+        CW_USEDEFAULT, CW_USEDEFAULT,
+        WINDOW_WIDTH, WINDOW_HEIGHT,
+        NULL, NULL, hInstance, NULL
     );
 
     init_backbuffer(hwnd);
 
-    DWORD last_time = GetTickCount();
+    rect_x = 100;
+    rect_y = 100;
 
     while (running)
     {
-        MSG msg;
         while (PeekMessage(&msg, NULL, 0, 0, PM_REMOVE))
         {
             TranslateMessage(&msg);
             DispatchMessage(&msg);
         }
 
-        DWORD current_time = GetTickCount();
-        if (current_time - last_time >= FRAME_TIME)
-        {
-            last_time = current_time;
+        /* Example draw */
+        clear_screen(0x00202020); /* dark gray */
+        draw_rect(rect_x, rect_y, 200, 150, 0x00FF0000); /* red rectangle */
 
-            game_update();
-            game_render();
-
-            HDC window_dc = GetDC(hwnd);
-            BitBlt(
-                window_dc,
-                0, 0,
-                WINDOW_WIDTH,
-                WINDOW_HEIGHT,
-                backbuffer_dc,
-                0, 0,
-                SRCCOPY
-            );
-            ReleaseDC(hwnd, window_dc);
-        }
+        /* Flip backbuffer */
+        window_dc = GetDC(hwnd);
+        BitBlt(window_dc, 0, 0, WINDOW_WIDTH, WINDOW_HEIGHT, backbuffer_dc, 0, 0, SRCCOPY);
+        ReleaseDC(hwnd, window_dc);
     }
 
     return 0;
